@@ -133,6 +133,67 @@ test("consulta falha no Azure e se recupera na próxima atualização", async ()
   assert.equal(body.agents.length, 2);
 });
 
+test("API informa resultado cancelado e execução em andamento", async () => {
+  global.fetch = async (url) => {
+    const poolId = poolIdFromUrl(url);
+    if (poolId === 19) {
+      return new Response(
+        JSON.stringify({
+          value: [
+            {
+              id: 27,
+              name: "SRV-HOMOLOGACOE",
+              status: "online",
+              enabled: true,
+              lastCompletedRequest: {
+                requestId: 5690,
+                owner: { id: 2487, name: "20261214.1" },
+                definition: { name: "SESC.PAINEL.HOMOLOG" },
+                result: "canceled",
+                assignTime: "2026-12-14T18:44:28.123Z",
+                finishTime: "2026-12-14T18:50:45.563Z",
+                planId: "ca971e47-d9fb-4d75-a1d2-5835c220e970"
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        value: [
+          {
+            id: 26,
+            name: "SRV-IIS01",
+            status: "online",
+            enabled: true,
+            assignedRequest: {
+              requestId: 5691,
+              owner: { id: 2488, name: "20261214.1" },
+              definition: { name: "SESC.PAINEL.PRODUÇÃO" },
+              assignTime: "2026-12-14T18:45:06.450Z",
+              queueTime: "2026-12-14T18:45:06.410Z",
+              planId: "b6b72c1a-f84f-432f-915b-3c565f04c622"
+            }
+          }
+        ]
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const response = await httpFetch(`${baseUrl}/api/monitoramento/azure-devops/agents`);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.agents[0].last_run.status, "completed");
+  assert.equal(body.agents[0].last_run.result, "canceled");
+  assert.equal(body.agents[1].last_run.status, "inProgress");
+  assert.equal(body.agents[1].last_run.result, null);
+});
+
 test("polling mantém intervalos de 60 segundos e 5 segundos", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 
@@ -140,4 +201,9 @@ test("polling mantém intervalos de 60 segundos e 5 segundos", () => {
   assert.match(html, /const ACTIVE_INTERVAL = 5_000;/);
   assert.match(html, /schedule\(hasActiveRun\(data\) \? ACTIVE_INTERVAL : NORMAL_INTERVAL\)/);
   assert.match(html, /schedule\(NORMAL_INTERVAL\)/);
+  assert.match(html, /\$\{resultMarkup\}/);
+  assert.match(html, /canceled: "Cancelada"/);
+  assert.match(html, /Cancelada/);
+  assert.match(html, /Sucesso/);
+  assert.match(html, /Com avisos/);
 });

@@ -160,6 +160,19 @@
         margin: 4px 0 1px;
         overflow-wrap: anywhere;
       }
+      .run-result {
+        color: var(--muted);
+        font-weight: 700;
+      }
+      .run-result.bad {
+        color: var(--red);
+      }
+      .run-result.ok {
+        color: var(--green);
+      }
+      .run-result.warning {
+        color: var(--yellow);
+      }
       .build {
         color: var(--muted);
         font-size: calc(6px * var(--font-scale));
@@ -334,6 +347,7 @@
         if (!run) return { label: "Sem execução", css: "offline" };
 
         const status = String(run.status || "").toLowerCase();
+        const result = String(run.result || "").toLowerCase();
         if (
           status === "inprogress" ||
           status === "in_progress" ||
@@ -341,11 +355,11 @@
         ) {
           return { label: "Em execução", css: "running" };
         }
-        if (
-          status === "failed" ||
-          String(run.result || "").toLowerCase() === "failed"
-        ) {
+        if (status === "failed" || result === "failed") {
           return { label: "Falhou", css: "bad" };
+        }
+        if (result === "canceled" || result === "cancelled") {
+          return { label: "Concluída", css: "ok" };
         }
         if (status === "completed") {
           return { label: "Concluída", css: "ok" };
@@ -361,6 +375,27 @@
           status,
         );
 
+        const result = String(run?.result || "").toLowerCase();
+        const resultLabels = {
+          succeeded: "Sucesso",
+          failed: "Falhou",
+          canceled: "Cancelada",
+          cancelled: "Cancelada",
+          succeededwithissues: "Com avisos",
+          partiallysucceeded: "Parcialmente concluída",
+        };
+        const resultLabel = resultLabels[result];
+        const resultCss = result === "failed"
+          ? "bad"
+          : ["succeededwithissues", "partiallysucceeded"].includes(result)
+            ? "warning"
+            : result === "succeeded"
+              ? "ok"
+              : "";
+        const resultMarkup = resultLabel
+          ? ` <span class="run-result ${resultCss}">· ${escapeHtml(resultLabel)}</span>`
+          : "";
+
         let runTiming = "Última execução não informada";
         if (run && isActive) {
           runTiming = `Início ${formatTime(run.started_at)} · ${formatDuration(run.started_at)}`;
@@ -370,7 +405,7 @@
 
         const runMarkup = run
           ? `
-        <div class="pipeline">${escapeHtml(run.pipeline || "Pipeline não informado")}</div>
+        <div class="pipeline">${escapeHtml(run.pipeline || "Pipeline não informado")}${resultMarkup}</div>
         <div class="build">${escapeHtml(runTiming)}</div>
       `
           : `<div class="empty">Nenhuma execução encontrada.</div>`;
