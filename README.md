@@ -28,6 +28,7 @@ Pequeno painel local para consultar os agentes dos pools **Homologação (19)** 
    ```env
    AZURE_DEVOPS_ORG=GTISESCMT
    AZURE_DEVOPS_PAT=SEU_PAT
+   MONITOR_WEBHOOK_TOKEN=DEFINA_UM_TOKEN_SECRETO_FORTE
    PORT=3000
    ```
 
@@ -67,6 +68,42 @@ O `web.config` habilita os logs do iisnode, monitora alterações em
 - O painel atualiza a cada 5 segundos enquanto algum agente possui uma execução ativa.
 - Sem execução ativa, atualiza a cada 60 segundos.
 - Em caso de erro, tenta novamente após 60 segundos.
+
+## Atualização antecipada pelos agentes de deploy
+
+Configure um token secreto no `.env` da instalação:
+
+```env
+MONITOR_WEBHOOK_TOKEN=DEFINA_UM_TOKEN_SECRETO_FORTE
+```
+
+Não use o exemplo do arquivo ou compartilhe o token. O valor deve ser enviado
+ao servidor pelos agentes no header `X-Monitor-Token`:
+
+```bash
+curl --fail-with-body --request POST \
+  --header "X-Monitor-Token: DEFINA_UM_TOKEN_SECRETO_FORTE" \
+  http://IP_DO_SERVIDOR:3000/api/monitoramento/azure-devops/refresh
+```
+
+Exemplo de resposta bem-sucedida:
+
+```json
+{
+  "refresh_requested": true,
+  "refresh_in_progress": false,
+  "message": "Atualização solicitada."
+}
+```
+
+Requisições sem token ou com token inválido retornam `401`. As notificações
+usam o mesmo fluxo de consulta dos pools Homologação (19) e Produção (18)
+que alimenta o painel. Consultas já iniciadas são agrupadas: novas
+notificações não disparam requisições adicionais ao Azure DevOps.
+
+Ao iniciar o Node.js diretamente, o servidor escuta em `0.0.0.0`, permitindo
+acesso pela rede local. Libere apenas a porta necessária no firewall e acesse
+por `http://IP_DA_MAQUINA:3000`. Não exponha o serviço diretamente à Internet.
 
 ## Observações
 

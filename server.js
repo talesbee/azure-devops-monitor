@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express = require("express");
 const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -16,6 +17,9 @@ const POOLS = [
   { pool_id: 19, name: "Homologação", expected_agent: "SRV-HOMOLOGACOE" },
   { pool_id: 18, name: "Produção", expected_agent: "SRV-IIS01" }
 ];
+
+const MONITOR_WEBHOOK_TOKEN = process.env.MONITOR_WEBHOOK_TOKEN;
+let refreshPromise = null;
 
 app.use(express.static(path.join(__dirname)));
 
@@ -117,19 +121,53 @@ async function getPool(pool) {
   };
 }
 
-app.get("/api/monitoramento/azure-devops/agents", async (_req, res) => {
-  if (!isPatConfigured) {
-    return res.status(500).json({
-      error: "AZURE_DEVOPS_PAT não configurado. Crie o arquivo .env a partir de .env.example."
-    });
+function refreshPools() {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      if (!isPatConfigured) {
+        const error = new Error(
+          "AZURE_DEVOPS_PAT não configurado. Crie o arquivo .env a partir de .env.example."
+        );
+        error.status = 500;
+        throw error;
+      }
+
+      const agents = await Promise.all(POOLS.map(getPool));
+      return {
+        updated_at: new Date().toISOString(),
+        agents
+      };
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
+function isValidMonitorToken(receivedToken) {
+  if (!MONITOR_WEBHOOK_TOKEN || typeof receivedToken !== "string" || !receivedToken) {
+    return false;
   }
 
+  const expectedHash = crypto
+    .createHash("sha256")
+    .update(MONITOR_WEBHOOK_TOKEN)
+    .digest();
+  const receivedHash = crypto
+    .createHash("sha256")
+    .update(receivedToken)
+    .digest();
+
+  return crypto.timingSafeEqual(expectedHash, receivedHash);
+}
+
+app.get("/api/monitoramento/azure-devops/agents", async (_req, res) => {
   try {
-    const agents = await Promise.all(POOLS.map(getPool));
-    return res.json({
-      updated_at: new Date().toISOString(),
-      agents
-    });
+    const data = await refreshPools();
+    return res.json(data);
   } catch (error) {
     console.error("[Azure DevOps]", error.message);
     if (error.details) console.error(error.details);
@@ -140,12 +178,46 @@ app.get("/api/monitoramento/azure-devops/agents", async (_req, res) => {
   }
 });
 
+app.post("/api/monitoramento/azure-devops/refresh", (req, res) => {
+  const receivedToken = req.get("X-Monitor-Token");
+
+  if (!isValidMonitorToken(receivedToken)) {
+    return res.status(401).json({ error: "Não autorizado." });
+  }
+
+  const refreshAlreadyRunning = Boolean(refreshPromise);
+  if (!refreshAlreadyRunning) {
+    refreshPools().catch((error) => {
+      console.error("[Azure DevOps] Falha na atualização solicitada:", error.message);
+      if (error.details) console.error(error.details);
+    });
+  }
+
+  return res.json({
+    refresh_requested: !refreshAlreadyRunning,
+    refresh_in_progress: refreshAlreadyRunning,
+    message: refreshAlreadyRunning
+      ? "Uma atualização já está em andamento."
+      : "Atualização solicitada."
+  });
+});
+
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.listen(PORT, () => {
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => {
     console.log(`Servidor iniciado na porta ${PORT}`);
     console.log(`Acesso local: http://localhost:${PORT}`);
     console.log(`Acesso na rede: http://SEU_IP:${PORT}`);
-});
+  });
+} else if (process.env.IISNODE_VERSION) {
+  app.listen(PORT);
+}
+
+module.exports = {
+  app,
+  refreshPools,
+  isValidMonitorToken
+};
