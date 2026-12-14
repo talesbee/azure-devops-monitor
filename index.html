@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Monitoramento Azure DevOps</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1220;
+        --panel: #121c2d;
+        --panel2: #182438;
+        --text: #e8eef8;
+        --muted: #91a0b7;
+        --border: #26364e;
+        --green: #2dd4a7;
+        --red: #fb7185;
+        --yellow: #fbbf24;
+        --blue: #60a5fa;
+
+        /* Multiplicador global da fonte: 1 = tamanho atual, 0.5 = metade, 2 = dobro */
+        --font-scale: 2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding: 5px;
+        background: radial-gradient(
+          circle at top right,
+          #142642 0,
+          var(--bg) 45%
+        );
+        color: var(--text);
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      .container {
+        max-width: 900px;
+        margin: 0 auto;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+      h1 {
+        margin: 0;
+        font-size: calc(px * var(--font-scale));
+      }
+      .subtitle,
+      .muted {
+        color: var(--muted);
+      }
+      .muted {
+        font-size: calc(6px * var(--font-scale));
+      }
+      .subtitle {
+        display: none;
+      }
+      .refresh {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        color: var(--muted);
+        font-size: calc(6px * var(--font-scale));
+        text-align: right;
+      }
+      #refreshText {
+        color: var(--text);
+      }
+      .dot {
+        display: none;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+      .card {
+        background: transparent;
+        border: 2px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+        box-shadow: none;
+      }
+      .card-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 4px;
+        align-items: center;
+      }
+      h2 {
+        font-size: calc(8px * var(--font-scale));
+        margin: 0;
+        color: var(--yellow);
+      }
+      .agent {
+        color: var(--muted);
+        font-size: calc(6px * var(--font-scale));
+        margin-top: 1px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        margin-top: 5px;
+        margin-right: 5px;
+        gap: 3px;
+        white-space: nowrap;
+        padding: 3px 8px;
+        border-radius: 999px;
+        font-size: calc(6px * var(--font-scale));
+        font-weight: 700;
+        background: #334155;
+        color: #dbeafe;
+      }
+      .pill::before {
+        content: "";
+        margin-right: 2px;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .pill.ok {
+        color: var(--green);
+        background: #0c3b35;
+      }
+      .pill.bad {
+        color: var(--red);
+        background: #451f2b;
+      }
+      .pill.running {
+        color: var(--yellow);
+        background: #44351a;
+      }
+      .pill.offline {
+        color: #aab6c8;
+        background: #303b4d;
+      }
+      .divider {
+        display: none;
+      }
+      .run-title {
+        display: none;
+      }
+      .pipeline {
+        font-size: calc(7px * var(--font-scale));
+        font-weight: 500;
+        margin: 4px 0 1px;
+        overflow-wrap: anywhere;
+      }
+      .build {
+        color: var(--muted);
+        font-size: calc(6px * var(--font-scale));
+      }
+      .details {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .detail-label {
+        color: var(--muted);
+        font-size: calc(5px * var(--font-scale));
+        margin-bottom: 1px;
+      }
+      .detail-value {
+        font-size: calc(6px * var(--font-scale));
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .empty {
+        color: var(--muted);
+        padding: 4px 0 1px;
+        font-size: calc(6px * var(--font-scale));
+      }
+      .footer {
+        display: none;
+      }
+      .error {
+        display: none;
+        background: #451f2b;
+        color: #fecdd3;
+        border: 1px solid #7f1d36;
+        border-radius: 6px;
+        padding: 6px 7px;
+        margin-bottom: 9px;
+        font-size: calc(6px * var(--font-scale));
+      }
+      button {
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 3px 4px;
+        background: var(--panel2);
+        color: var(--text);
+        cursor: pointer;
+        font: inherit;
+        font-size: calc(6px * var(--font-scale));
+      }
+      button:hover {
+        border-color: var(--blue);
+      }
+      @media (max-width: 900px) {
+        body {
+          padding: 4px;
+        }
+        .cards {
+          grid-template-columns: 1fr;
+        }
+        .details {
+          display: none;
+        }
+      }
+      @media (max-width: 420px) {
+        body {
+          padding: 3px;
+        }
+        .cards {
+          grid-template-columns: 1fr;
+        }
+        .card {
+          padding: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <header>
+        <div>
+          <h1>Azure DevOps</h1>
+          <p class="subtitle">
+            Monitoramento dos agentes e das últimas execuções
+          </p>
+        </div>
+        <div class="refresh">
+          <span id="refreshText">60s</span>
+          <span id="updatedAt">Aguardando consulta...</span>
+        </div>
+      </header>
+
+      <div id="error" class="error"></div>
+      <section id="cards" class="cards" aria-live="polite">
+        <article class="card">
+          <div class="muted">Carregando dados dos pools...</div>
+        </article>
+      </section>
+      <div class="footer">
+        <button id="refreshButton" type="button">Atualizar agora</button>
+      </div>
+    </main>
+
+    <script>
+      const API_URL = "./api/monitoramento/azure-devops/agents";
+      const NORMAL_INTERVAL = 60_000;
+      const ACTIVE_INTERVAL = 5_000;
+
+      let timer = null;
+      let loading = false;
+
+      const escapeHtml = (value) =>
+        String(value ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#039;");
+
+      function formatDate(value) {
+        if (!value) return "—";
+        const date = new Date(value);
+        return Number.isNaN(date.getTime())
+          ? "—"
+          : date.toLocaleString("pt-BR", {
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+      }
+
+      function formatTime(value) {
+        if (!value) return "—";
+        const date = new Date(value);
+        return Number.isNaN(date.getTime())
+          ? "—"
+          : date.toLocaleTimeString("pt-BR", {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+      }
+
+      function formatDuration(startedAt) {
+        if (!startedAt) return "—";
+
+        const started = new Date(startedAt);
+        if (Number.isNaN(started.getTime())) return "—";
+
+        const elapsedSeconds = Math.max(
+          0,
+          Math.floor((Date.now() - started.getTime()) / 1000),
+        );
+        const hours = Math.floor(elapsedSeconds / 3600);
+        const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+        const seconds = elapsedSeconds % 60;
+
+        if (hours > 0) {
+          return `${hours}h ${minutes}m ${seconds}s`;
+        }
+
+        if (minutes > 0) {
+          return `${minutes}m ${seconds}s`;
+        }
+
+        return `${seconds}s`;
+      }
+
+      function statusInfo(run, agentStatus) {
+        if (String(agentStatus).toLowerCase() !== "online") {
+          return { label: agentStatus || "Desconhecido", css: "offline" };
+        }
+        if (!run) return { label: "Sem execução", css: "offline" };
+
+        const status = String(run.status || "").toLowerCase();
+        if (
+          status === "inprogress" ||
+          status === "in_progress" ||
+          status === "running"
+        ) {
+          return { label: "Em execução", css: "running" };
+        }
+        if (
+          status === "failed" ||
+          String(run.result || "").toLowerCase() === "failed"
+        ) {
+          return { label: "Falhou", css: "bad" };
+        }
+        if (status === "completed") {
+          return { label: "Concluída", css: "ok" };
+        }
+        return { label: run.status || "Desconhecido", css: "offline" };
+      }
+
+      function renderAgent(item) {
+        const run = item.last_run;
+        const info = statusInfo(run, item.agent_status);
+        const status = String(run?.status || "").toLowerCase();
+        const isActive = ["inprogress", "in_progress", "running"].includes(
+          status,
+        );
+
+        let runTiming = "Última execução não informada";
+        if (run && isActive) {
+          runTiming = `Início ${formatTime(run.started_at)} · ${formatDuration(run.started_at)}`;
+        } else if (run?.finished_at) {
+          runTiming = `Fim ${formatDate(run.finished_at)}`;
+        }
+
+        const runMarkup = run
+          ? `
+        <div class="pipeline">${escapeHtml(run.pipeline || "Pipeline não informado")}</div>
+        <div class="build">${escapeHtml(runTiming)}</div>
+      `
+          : `<div class="empty">Nenhuma execução encontrada.</div>`;
+
+        return `
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Pool ${escapeHtml(item.name)}</h2>
+            </div>
+            <span class="pill ${info.css}">${escapeHtml(info.label)}</span>
+          </div>
+          ${runMarkup}
+        </article>`;
+      }
+
+      function hasActiveRun(data) {
+        return (data.agents || []).some((item) => {
+          const status = String(item.last_run?.status || "").toLowerCase();
+          return ["inprogress", "in_progress", "running"].includes(status);
+        });
+      }
+
+      function schedule(nextInterval) {
+        clearTimeout(timer);
+        timer = setTimeout(loadData, nextInterval);
+        document.getElementById("refreshText").textContent =
+          `${nextInterval / 1000}s`;
+      }
+
+      async function loadData() {
+        if (loading) return;
+        loading = true;
+        clearTimeout(timer);
+
+        const errorBox = document.getElementById("error");
+        try {
+          const response = await fetch(API_URL, {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+          });
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok)
+            throw new Error(data.error || `Erro HTTP ${response.status}`);
+
+          document.getElementById("cards").innerHTML = (data.agents || [])
+            .map(renderAgent)
+            .join("");
+          document.getElementById("updatedAt").textContent = formatTime(
+            data.updated_at,
+          );
+          errorBox.style.display = "none";
+
+          schedule(hasActiveRun(data) ? ACTIVE_INTERVAL : NORMAL_INTERVAL);
+        } catch (error) {
+          errorBox.textContent = `Não foi possível consultar o Azure DevOps: ${error.message}`;
+          errorBox.style.display = "block";
+          document.getElementById("refreshText").textContent = "60s";
+          schedule(NORMAL_INTERVAL);
+        } finally {
+          loading = false;
+        }
+      }
+
+      document
+        .getElementById("refreshButton")
+        .addEventListener("click", loadData);
+      loadData();
+    </script>
+  </body>
+</html>
